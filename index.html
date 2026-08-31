@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>作业登记系统 · 家长端</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent;}
+  :root{--blue:#1677ff;--green:#30a46c;--red:#e5484d;--orange:#f59e0b;--bg:#f2f4f7;--card:#fff;--line:#eef0f3;--txt:#222;--sub:#888;}
+  body{font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--txt);max-width:480px;margin:0 auto;}
+  .top{background:var(--blue);color:#fff;padding:14px 16px;font-size:17px;font-weight:700;display:flex;justify-content:space-between;align-items:center;}
+  .body{padding:14px;}
+  .card{background:var(--card);border-radius:12px;padding:14px;margin-bottom:12px;box-shadow:0 1px 3px rgba(0,0,0,.05);}
+  .row{display:flex;justify-content:space-between;align-items:center;padding:9px 0;border-bottom:1px solid var(--line);font-size:14px;}
+  .row:last-child{border-bottom:none;}
+  .tag{font-size:12px;padding:2px 8px;border-radius:20px;font-weight:600;}
+  .tag.ok{background:#e7f7ee;color:var(--green);}
+  .tag.no{background:#fdeaea;color:var(--red);}
+  .btn{width:100%;padding:12px;border:none;border-radius:10px;background:var(--blue);color:#fff;font-size:15px;font-weight:600;margin-top:8px;}
+  .input{width:100%;padding:11px;border:1px solid var(--line);border-radius:9px;font-size:14px;margin-bottom:10px;}
+  .stat{display:flex;gap:10px;margin:10px 0;}
+  .stat div{flex:1;background:#f7f9fc;border-radius:10px;padding:12px;text-align:center;}
+  .stat b{font-size:20px;display:block;}
+  .hint{font-size:12px;color:var(--sub);margin:6px 0;line-height:1.5;}
+  .about{font-size:12px;color:var(--sub);text-align:center;padding:10px;}
+  .tip{background:#fffbe8;border:1px solid #ffe58f;border-radius:10px;padding:10px;font-size:13px;color:#9a6b00;margin-bottom:12px;line-height:1.6;}
+  .names{font-size:13px;color:var(--red);margin-top:6px;line-height:1.6;}
+  .recent{background:#eaf3ff;border:1px solid #bcdcff;border-radius:10px;padding:12px;margin-bottom:8px;}
+  .scrollbox{max-height:230px;overflow:auto;}
+  .care{color:var(--blue);font-size:13px;}
+  .lock{position:fixed;inset:0;background:#f2f4f7;display:flex;align-items:center;justify-content:center;z-index:30;padding:20px;}
+  .login-box{background:#fff;border-radius:14px;padding:18px;width:100%;max-width:340px;}
+  .pwlock{position:fixed;inset:0;background:#eef2f8;display:flex;align-items:center;justify-content:center;z-index:50;padding:20px;}
+  .pwbox{background:#fff;border-radius:14px;padding:20px;width:100%;max-width:340px;box-shadow:0 6px 24px rgba(22,119,255,.15);}
+</style>
+</head>
+<body>
+<div id="pwLock" class="pwlock"><div class="pwbox">
+  <div style="font-size:16px;margin-bottom:6px;text-align:center;font-weight:700;">🔐 家长端访问验证</div>
+  <div class="hint" style="text-align:center;margin-bottom:12px;">请输入访问密码（向班主任索取）</div>
+  <input class="input" id="gatePwd" type="password" placeholder="访问密码" onkeydown="if(event.key==='Enter')checkGate()">
+  <button class="btn" onclick="checkGate()">进入</button>
+  <div id="gateMsg" class="hint" style="text-align:center;color:var(--red)"></div>
+</div></div>
+<div id="lock" class="lock"><div class="login-box">
+  <div style="font-size:15px;margin-bottom:10px;text-align:center;">📒 家长查询</div>
+  <div class="hint" style="text-align:center;">首次绑定孩子姓名+学号（学号为28开头），之后直接进入</div>
+  <input class="input" id="parName" placeholder="学生姓名(如 王阳明)">
+  <input class="input" id="parNo" placeholder="学号(如 280101)">
+  <button class="btn" onclick="doBind()">绑定并进入</button>
+  <div id="bindMsg" class="hint"></div>
+</div></div>
+
+<div id="app" style="display:none">
+<div class="top"><span>📒 作业登记系统</span><small>家长端</small></div>
+<div class="body">
+  <div class="stat"><div><b style="color:var(--green)" id="pOk">0</b>今日已交</div><div><b style="color:var(--red)" id="pNo">0</b>今日未交</div><div><b>—</b>累计</div></div>
+  <div class="card"><div style="font-weight:700;margin-bottom:8px;" id="pTitle"></div><div id="pToday"></div></div>
+  <div class="card"><div style="font-weight:700;margin-bottom:8px;">📊 考试成绩(最近在上,最多5条)</div>
+    <div id="pRecent" class="recent" style="display:none"></div>
+    <div class="scrollbox" id="pScores"></div>
+  </div>
+  <div class="card"><div style="font-weight:700;margin-bottom:8px;">📈 历次上交情况(点击展开未交日期)</div><div id="pHistory"></div></div>
+  <div class="about">自愿打赏支持作者</div>
+</div>
+</div>
+
+<script>
+// 家长端：通过服务端函数(/api/student)读取私有仓库中"本学生"的数据。
+// 前端零 token、零密钥；GITHUB_TOKEN 仅存于服务端环境变量。
+const S = JSON.parse(localStorage.getItem('hw_bind') || 'null')
+const GATE_PWD = '801802'   // 家长端访问密码（班主任分发）
+let ME = null, DATA = null
+
+function checkGate(){
+  const msg = document.getElementById('gateMsg')
+  const v = (document.getElementById('gatePwd').value || '').trim()
+  if(v === GATE_PWD){
+    localStorage.setItem('hw_gate_ok', '1')
+    document.getElementById('pwLock').style.display = 'none'
+  } else {
+    msg.textContent = '密码错误，请向班主任确认'
+  }
+}
+if(localStorage.getItem('hw_gate_ok') === '1'){
+  document.getElementById('pwLock').style.display = 'none'
+}
+
+// 通过服务端函数获取该学生数据；token 仅存于服务端，家长端零 token
+async function fetchMine(name, no){
+  const r = await fetch('/api/student?name=' + encodeURIComponent(name) + '&no=' + encodeURIComponent(no))
+  if(!r.ok) throw new Error('网络错误')
+  return r.json()
+}
+
+function unlock(stu){ ME = stu; document.getElementById('lock').style.display='none'; document.getElementById('app').style.display='block'; render() }
+
+async function doBind(){
+  const msg = document.getElementById('bindMsg')
+  const name = document.getElementById('parName').value.trim()
+  const no = document.getElementById('parNo').value.trim()
+  if(!name || !no){ msg.textContent='请填写姓名和学号'; return }
+  msg.textContent = '查询中…'
+  let res
+  try{ res = await fetchMine(name, no) }catch(e){ msg.textContent='网络错误，请稍后重试'; return }
+  if(!res || !res.ok){ msg.textContent = (res && res.msg) || '未找到该学生，请核对姓名与学号（学号为28开头）'; return }
+  ME = res.student; DATA = res
+  localStorage.setItem('hw_bind', JSON.stringify({ name, no }))
+  unlock(res.student)
+}
+
+// 已绑定则直接进入（用存储的姓名+学号重新向函数查询最新数据）
+if(S){ fetchMine(S.name, S.no).then(r=>{ if(r && r.ok){ ME = r.student; DATA = r; unlock(r.student) } }).catch(()=>{}) }
+
+async function render(){
+  const date = new Date().toISOString().slice(0,10)
+  document.getElementById('pTitle').textContent = ME.name + ' · 今日作业（' + date + '）'
+  const todays = (DATA.today) || []
+  if(!todays.length){
+    document.getElementById('pToday').innerHTML = '<div class="hint" style="color:var(--orange)">今日作业还未登记，请稍后查看</div>'
+    document.getElementById('pOk').textContent = '0'; document.getElementById('pNo').textContent = '0'
+  } else {
+    document.getElementById('pToday').innerHTML = todays.map(t=>'<div class="row"><span>'+esc(t.type)+'</span><span class="tag '+(t.done?'ok':'no')+'">'+(t.done?'已交 ✅':'未交 ❌')+'</span></div>').join('')
+    const ok = todays.filter(t=>t.done).length, no = todays.length - ok
+    document.getElementById('pOk').textContent = ok; document.getElementById('pNo').textContent = no
+  }
+  const mine = (DATA.scores) || []
+  if(mine.length){ document.getElementById('pRecent').style.display='block'; document.getElementById('pRecent').innerHTML='<div style="font-size:12px;color:var(--sub)">最近一次</div><div style="font-size:15px"><b>'+esc(mine[0].exam)+'</b> · '+mine[0].score+' 分 <span style="font-size:12px;color:var(--sub)">'+mine[0].date+'</span></div>' }
+  document.getElementById('pScores').innerHTML = mine.map(s=>'<div class="row"><span>'+esc(s.exam)+' · '+s.score+'</span><span style="font-size:12px;color:var(--sub)">'+s.date+'</span></div>').join('') || '<div class="hint">暂无考试成绩</div>'
+  const hist = (DATA.history) || []
+  document.getElementById('pHistory').innerHTML = hist.length ? hist.map(h=>'<div class="row" onclick="toggleDetail(this,\''+esc(h.type)+'\',\''+(h.undates&&h.undates.length?('未交日期：'+h.undates.join('、')):'全部已交')+'\')"><span>'+esc(h.type)+'（应交'+h.total+'/已交'+h.done+'）</span><span class="care">▾ 详情</span></div><div class="detail" style="display:none"></div>').join('') : '<div class="hint">暂无历次上交记录</div>'
+}
+function toggleDetail(el,type,txt){ const d=el.parentNode.querySelector('.detail'); if(d.style.display==='none'){ d.innerHTML='<div class="names">'+esc(type)+' · '+esc(txt)+'</div>'; d.style.display='block' } else d.style.display='none' }
+function esc(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;') }
+</script>
+</body>
+</html>
